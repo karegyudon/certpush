@@ -8,7 +8,7 @@ Why now: Let's Encrypt's default certificates drop to 64 days on February 10, 20
 
 Per-device background (which firmware supports what, known traps, sources) lives on [device-cert-renewal.vercel.app](https://device-cert-renewal.vercel.app).
 
-> **Status: early.** Two providers have run on the real software (`ssh` and `cockpit`) and two partly (`pihole`, `openwrt`). Every other provider was checked call by call against the vendor's official documentation and against open-source tools known to work on the device, and runs against a fake device in CI, but **has not been run on real hardware yet**. [VALIDATION.md](VALIDATION.md) says exactly how each one was checked. If you run one of these devices, please try it on a lab unit and [file a hardware test report](https://github.com/dalali/certpush/issues/new?template=hardware-test-report.yml).
+> **Status: early.** Three providers have run on the real software (`ssh`, `cockpit` and `ilo4`) and two partly (`pihole`, `openwrt`). Every other provider was checked call by call against the vendor's official documentation and against open-source tools known to work on the device, and runs against a fake device in CI, but **has not been run on real hardware yet**. [VALIDATION.md](VALIDATION.md) says exactly how each one was checked. If you run one of these devices, please try it on a lab unit and [file a hardware test report](https://github.com/dalali/certpush/issues/new?template=hardware-test-report.yml).
 
 ## Devices
 
@@ -20,6 +20,7 @@ Test levels: **real software** = installed on the real software and served; **pa
 |---|---|---|---|
 | Dell iDRAC8, iDRAC9, iDRAC10 | `idrac` | Device makes the key and CSR (Redfish GenerateCSR), certpush has it signed, then ReplaceCertificate; older firmware is reset afterwards | official docs |
 | HPE iLO 5, 6, 7 | `ilo` | HPE's HpeHttpsCert Redfish resource: iLO makes a CSR (common name only, no extra SANs), then imports and resets itself | official docs |
+| HPE iLO 4 (Gen8, Gen9) | `ilo4` | RIBCL: the iLO 4 makes the key and CSR (`CERTIFICATE_SIGNING_REQUEST`), certpush has it signed, then `IMPORT_CERTIFICATE`; the device resets itself. One exact-name certificate per iLO 4 — no wildcard | real software |
 | Lenovo XClarity Controller | `xcc` | Redfish CSR flow (documented by Lenovo for XCC, XCC2, XCC3) | official docs |
 | Supermicro X10/H11 and later | `supermicro` | Redfish CSR flow | official docs |
 | Any Redfish BMC | `redfish` | DMTF Redfish CertificateService | official docs |
@@ -209,6 +210,7 @@ certpush verify --addr bmc01.example.com:443 --cert bmc01.crt --timeout 2m
 | Provider | Variables |
 |---|---|
 | `redfish`, `idrac`, `ilo`, `xcc`, `supermicro` | `CERTPUSH_REDFISH_URL`, `CERTPUSH_REDFISH_USERNAME`, `CERTPUSH_REDFISH_PASSWORD`, optional `CERTPUSH_REDFISH_INSECURE`, `CERTPUSH_REDFISH_CERT_COLLECTION`, `CERTPUSH_REDFISH_CERT_URI`, `CERTPUSH_REDFISH_RESET` (auto, always or never) |
+| `ilo4` | `CERTPUSH_ILO4_URL`, `CERTPUSH_ILO4_USERNAME`, `CERTPUSH_ILO4_PASSWORD`, optional `CERTPUSH_ILO4_INSECURE` |
 | `proxmox` | `CERTPUSH_PROXMOX_URL` (https://host:8006), `CERTPUSH_PROXMOX_NODE`, `CERTPUSH_PROXMOX_TOKEN_ID` (user@realm!token), `CERTPUSH_PROXMOX_TOKEN_SECRET`, optional `CERTPUSH_PROXMOX_INSECURE` |
 | `ssh` | `CERTPUSH_SSH_HOST`, `CERTPUSH_SSH_USER`, `CERTPUSH_SSH_KEY_FILE` or `CERTPUSH_SSH_PASSWORD`, `CERTPUSH_SSH_CERT_PATH`, `CERTPUSH_SSH_KEY_PATH`, optional `CERTPUSH_SSH_RELOAD_CMD`, `CERTPUSH_SSH_KNOWN_HOSTS`, `CERTPUSH_SSH_INSECURE_HOST_KEY`, `CERTPUSH_SSH_HTTPS_ADDR`, `CERTPUSH_SSH_COMBINED_PATH` (key and chain in one file), `CERTPUSH_SSH_CHAIN_PATH` |
 | `synology` | `CERTPUSH_SYNOLOGY_URL` (https://host:5001), `CERTPUSH_SYNOLOGY_USERNAME`, `CERTPUSH_SYNOLOGY_PASSWORD`, optional `CERTPUSH_SYNOLOGY_OTP`, `CERTPUSH_SYNOLOGY_DESCRIPTION` (default certpush), `CERTPUSH_SYNOLOGY_AS_DEFAULT` (default true), `CERTPUSH_SYNOLOGY_INSECURE` |
@@ -241,6 +243,7 @@ Device notes:
 - **FortiGate** and **TrueNAS** can't overwrite a certificate in use, so each run imports a new one with a timestamp. Set `..._CLEANUP=true` to delete older certpush ones.
 - **vCenter** takes RSA keys only: use `--key-type rsa2048` with lego.
 - **HPE iLO** CSRs carry only the common name (no extra SANs), and iLO resets itself after the import. Use `--verify-timeout 5m`.
+- **HPE iLO 4** (Gen8/Gen9) takes RIBCL scripts over HTTPS and keeps its own key: every iLO 4 needs its own certificate, signed from the CSR that iLO 4 generated. Give it an exact DNS name (the RIBCL CSR carries one DNS name equal to the common name and no IP name, so a wildcard would make every certificate identical for rate limits, and an IP address never matches). The device resets itself after the import. Use `--verify-timeout 5m`.
 - **Cisco IOS XE** before 17.12.1 rejects SHA-256 PKCS #12 files, so certpush builds them with 3DES/SHA-1. Use RSA keys. If your release doesn't take the terminal import, set `CERTPUSH_CISCOIOSXE_TRANSFER=scp` (needs `ip scp server enable`).
 - **Cisco FTD** and **SonicWall** apply every pending change when they deploy or commit, so certpush stops if anyone else has pending changes.
 - **Eaton Network-M2** keeps its own key: you can only import a certificate signed from its latest CSR. Set the card's host and domain name first; the CSR is built from them.
